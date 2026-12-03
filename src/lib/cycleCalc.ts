@@ -127,10 +127,31 @@ export function projectedToPhase(
 const MIN_CYCLE = 15
 const MAX_CYCLE = 60
 
-function validLengths(cycles: Cycle[]): number[] {
+function rawLengths(cycles: Cycle[]): number[] {
   return cycles
     .filter((c) => c.comprimento != null && c.comprimento >= MIN_CYCLE && c.comprimento <= MAX_CYCLE)
     .map((c) => c.comprimento as number)
+}
+
+/**
+ * Cycle lengths fit to reason about, with likely MISSED PERIODS removed.
+ *
+ * A "cycle" roughly double her usual length is almost never a real cycle: it's
+ * one period she didn't log, so two cycles got glued into one. Left in, a single
+ * forgotten month drags the median up and widens every range. We only drop it
+ * once there's enough history to know what her usual length even is.
+ */
+function validLengths(cycles: Cycle[]): number[] {
+  const raw = rawLengths(cycles)
+  if (raw.length < 3) return raw
+  const ref = median(raw)
+  const kept = raw.filter((l) => l < ref * 1.7)
+  return kept.length >= 2 ? kept : raw
+}
+
+/** Lengths the detector recorded, outliers included — for "we skipped X" notices. */
+export function suspectedMissedPeriods(cycles: Cycle[]): number {
+  return rawLengths(cycles).length - validLengths(cycles).length
 }
 
 function median(nums: number[]): number {
@@ -152,6 +173,78 @@ export function medianCycleLength(cycles: Cycle[], windowSize = 6): number {
   const valid = validLengths(cycles)
   if (valid.length === 0) return 28
   return median(valid.slice(-windowSize))
+}
+
+export type BaselineSource = 'historico' | 'poucos-ciclos' | 'informado' | 'padrao'
+
+export interface CycleBaseline {
+  /** Cycle length everything else is predicted from. */
+  dias: number
+  /** Where that number came from — shown to her, never hidden. */
+  fonte: BaselineSource
+  /** How many of her own cycles back it. */
+  amostra: number
+  /** Shortest and longest she has actually had (same window), if known. */
+  faixa: { min: number; max: number } | null
+}
+
+/**
+ * The single place that answers "how long is her cycle, and how do we know?".
+ *
+ * The honesty matters as much as the number. Before, a gap in the data fell back
+ * to 28 days silently, so the app looked equally confident whether it was reading
+ * ten of her own cycles or nothing at all. Now the source travels with the number,
+ * and the UI can say "based on your last 6 cycles" or "still the number you typed
+ * when you set up".
+ */
+export function cycleBaseline(
+  cycles: Cycle[],
+  informado?: number | null,
+  windowSize = 6,
+): CycleBaseline {
+  const valid = validLengths(cycles)
+  const janela = valid.slice(-windowSize)
+
+  if (janela.length >= 3) {
+    return {
+      dias: median(janela),
+      fonte: 'historico',
+      amostra: janela.length,
+      faixa: { min: Math.min(...janela), max: Math.max(...janela) },
+    }
+  }
+
+  if (janela.length >= 1) {
+    return {
+      dias: median(janela),
+      fonte: 'poucos-ciclos',
+      amostra: janela.length,
+      faixa: { min: Math.min(...janela), max: Math.max(...janela) },
+    }
+  }
+
+  if (informado != null && informado >= MIN_CYCLE && informado <= MAX_CYCLE) {
+    return { dias: informado, fonte: 'informado', amostra: 0, faixa: null }
+  }
+
+  return { dias: 28, fonte: 'padrao', amostra: 0, faixa: null }
+}
+
+/**
+ * The spread of her own cycles, as min-max rather than +/- a standard deviation.
+ *
+ * Her pattern is asymmetric: usually ~22 days, occasionally stretching to 28.
+ * A symmetric +/- band around the median would promise periods 6 days EARLY that
+ * never come, while still being surprised by the late ones. The observed range
+ * says what actually happens to her.
+ */
+export function observedRange(
+  cycles: Cycle[],
+  windowSize = 6,
+): { min: number; max: number } | null {
+  const janela = validLengths(cycles).slice(-windowSize)
+  if (janela.length < 2) return null
+  return { min: Math.min(...janela), max: Math.max(...janela) }
 }
 
 export interface BaselineShift {
@@ -347,6 +440,7 @@ export interface CyclePrediction {
 export interface PredictOptions {
   lutealLength?: number          // person's own avg luteal length (from confirmed ovulations)
   variability?: number | null    // std-dev of cycle length, for the uncertainty range
+  faixaObservada?: { min: number; max: number } | null  // shortest/longest cycle she has actually had
   confirmedOvulation?: {         // ovulation already confirmed this cycle via symptothermal data
     date: string
     method: 'sintotermico' | 'temperatura' | 'muco'
@@ -407,10 +501,24 @@ export function predictCycle(
     : addDays(start, cycleLength)
   const daysUntilNext = differenceInDays(nextPeriod, today)
 
-  // Uncertainty range from variability (±1 std dev, min ±1 day, cap ±5 days).
-  const spread = Math.min(5, Math.max(1, Math.round(opts.variability ?? 2)))
-  const nextPeriodRangeStart = addDays(nextPeriod, -spread)
-  const nextPeriodRangeEnd = addDays(nextPeriod, spread)
+  // Uncertainty range. Preferably ASYMMETRIC, taken from the cycles she has
+  // actually had: someone who runs 22 days and occasionally stretches to 28 must
+  // not be told her period may come on day 19 (it never has) while day 28 falls
+  // outside the window (it happens). A symmetric band around the median is wrong
+  // in both directions at once. Falls back to +/- 1 std dev without history.
+  let nextPeriodRangeStart: Date
+  let nextPeriodRangeEnd: Date
+  const faixa = opts.faixaObservada
+  if (faixa && !opts.confirmedOvulation && faixa.max > faixa.min) {
+    // At least a day of slack on each side, so the window never collapses onto
+    // a single date and pretends to be exact.
+    nextPeriodRangeStart = addDays(start, Math.min(faixa.min, cycleLength - 1) - 1)
+    nextPeriodRangeEnd = addDays(start, Math.max(faixa.max, cycleLength + 1) - 1)
+  } else {
+    const spread = Math.min(5, Math.max(1, Math.round(opts.variability ?? 2)))
+    nextPeriodRangeStart = addDays(nextPeriod, -spread)
+    nextPeriodRangeEnd = addDays(nextPeriod, spread)
+  }
 
   const daysToOvulation = differenceInDays(ovulationDate, today)
   const isFertileToday = isWithinInterval(today, { start: fertileStart, end: fertileEnd })

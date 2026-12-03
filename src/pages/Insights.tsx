@@ -55,7 +55,8 @@ const moodEmoji: Record<string, string> = {
 
 export default function Insights() {
   const { cycles, allLogs, settings } = useDb()
-  const { avgCycleLen, avgPeriodLen, lastPeriodStart } = useCycle()
+  const { avgCycleLen, avgPeriodLen, lastPeriodStart, baseline, faixaObservada, periodosSuspeitos } =
+    useCycle()
   const [reportBusy, setReportBusy] = useState(false)
 
   const lutealLen = averageLutealLength(cycles, allLogs)
@@ -236,7 +237,20 @@ export default function Insights() {
 
       {/* Stats grid */}
       <div className="grid grid-cols-2 gap-3">
-        <StatCard label="Ciclo médio" value={`${avgCycleLen}d`}
+        <StatCard
+          label="Seu ciclo"
+          value={`${avgCycleLen}d`}
+          sub={
+            baseline.fonte === 'historico'
+              ? faixaObservada && faixaObservada.max > faixaObservada.min
+                ? `${faixaObservada.min}–${faixaObservada.max}d nos últimos ${baseline.amostra}`
+                : `${baseline.amostra} ciclos seus`
+              : baseline.fonte === 'poucos-ciclos'
+              ? `só ${baseline.amostra} ciclo${baseline.amostra > 1 ? 's' : ''} ainda`
+              : baseline.fonte === 'informado'
+              ? 'você informou'
+              : 'estimativa inicial'
+          }
           gradient="linear-gradient(135deg, #ef4444, #f97316)" />
         <StatCard label="Período médio" value={`${avgPeriodLen}d`}
           gradient="linear-gradient(135deg, #f97316, #eab308)" />
@@ -253,6 +267,40 @@ export default function Insights() {
           gradient="linear-gradient(135deg, #8b5cf6, #ec4899)"
         />
       </div>
+
+      {/* Periods that look skipped rather than genuinely long. Telling her is the
+          only honest option: we excluded that stretch from her average, and only
+          she knows whether she simply forgot to log it. */}
+      {periodosSuspeitos > 0 && (
+        <div className="rounded-2xl p-5 border" style={{
+          borderColor: 'rgba(6,182,212,0.35)', background: 'rgba(6,182,212,0.07)'
+        }}>
+          <div className="flex items-start gap-3">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#06b6d4" strokeWidth="1.8"
+              strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0 mt-0.5">
+              <circle cx="12" cy="12" r="9" /><path d="M12 8v4" /><path d="M12 16h.01" />
+            </svg>
+            <div>
+              <p className="text-sm font-semibold text-slate-800">
+                {periodosSuspeitos === 1
+                  ? 'Parece que faltou registrar uma menstruação'
+                  : `Parecem faltar ${periodosSuspeitos} menstruações`}
+              </p>
+              <p className="text-xs text-slate-600 leading-relaxed mt-1">
+                {periodosSuspeitos === 1 ? 'Houve um intervalo' : 'Houve intervalos'} com quase o
+                dobro da sua duração habitual — isso normalmente quer dizer que o registro daquele
+                mês ficou em branco, não que o ciclo dobrou de tamanho. Deixamos
+                {periodosSuspeitos === 1 ? ' esse intervalo ' : ' esses intervalos '}
+                de fora da sua média para não distorcer as previsões.
+              </p>
+              <p className="text-xs text-slate-500 leading-relaxed mt-2">
+                Se o registro só faltou, você pode preencher no calendário. Mas se a menstruação
+                realmente não veio naquele mês, isso em si é uma informação para levar ao seu médico.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Sustained change in her usual cycle length */}
       {baselineShift && (

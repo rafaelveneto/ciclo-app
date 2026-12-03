@@ -5,45 +5,66 @@ import type { DailyLog, Cycle } from '../db/database'
  * Derives menstrual cycles automatically from daily logs.
  *
  * Clinical rules:
- * - "Flow day" = log with fluxo.intensidade set.
- * - Cycle Day 1 (period start) = first flow day after a gap of >= 2 days without flow.
- *   (A single skipped day inside a period is tolerated.)
- * - Period END = last consecutive flow day of that bleed.
+ * - Cycle Day 1 = first day of REAL menstrual flow after a gap of >= 2 days.
+ *   Spotting alone never starts a cycle: mid-cycle spotting is common, and
+ *   counting it as a period would split one real cycle into two short ones —
+ *   both then rejected as implausible, wiping out her cycle-length history.
+ * - Spotting adjacent to real flow still belongs to that bleed, it just doesn't
+ *   define its boundaries.
+ * - Period END = last day of real flow in that bleed.
  * - Cycle length = days between consecutive period starts.
  * - The most recent period start is the ongoing cycle (comprimento = undefined).
  */
+const FLUXO_REAL = new Set(['leve', 'moderado', 'intenso', 'muito intenso'])
+
+function isFluxoReal(intensidade?: string): boolean {
+  return !!intensidade && FLUXO_REAL.has(intensidade.toLowerCase())
+}
+
 export function detectCyclesFromLogs(logs: DailyLog[]): Cycle[] {
   const flowDays = logs
     .filter((l) => l.fluxo?.intensidade)
-    .map((l) => l.data)
-    .sort()
+    .map((l) => ({ data: l.data, real: isFluxoReal(l.fluxo?.intensidade) }))
+    .sort((a, b) => (a.data < b.data ? -1 : 1))
 
   if (flowDays.length === 0) return []
 
-  const bleeds: { start: string; end: string }[] = []
-  let bleedStart = flowDays[0]
-  let bleedEnd = flowDays[0]
+  // Group consecutive flow days into bleeds, tracking the first/last REAL flow day.
+  type Bleed = { primeiroReal?: string; ultimoReal?: string; end: string }
+  const bleeds: Bleed[] = []
+  let cur: Bleed = { end: flowDays[0].data }
+  if (flowDays[0].real) { cur.primeiroReal = flowDays[0].data; cur.ultimoReal = flowDays[0].data }
 
   for (let i = 1; i < flowDays.length; i++) {
-    const gap = differenceInDays(parseISO(flowDays[i]), parseISO(bleedEnd))
+    const gap = differenceInDays(parseISO(flowDays[i].data), parseISO(cur.end))
     if (gap <= 2) {
-      bleedEnd = flowDays[i]
+      cur.end = flowDays[i].data
+      if (flowDays[i].real) {
+        cur.primeiroReal = cur.primeiroReal ?? flowDays[i].data
+        cur.ultimoReal = flowDays[i].data
+      }
     } else {
-      bleeds.push({ start: bleedStart, end: bleedEnd })
-      bleedStart = flowDays[i]
-      bleedEnd = flowDays[i]
+      bleeds.push(cur)
+      cur = { end: flowDays[i].data }
+      if (flowDays[i].real) { cur.primeiroReal = flowDays[i].data; cur.ultimoReal = flowDays[i].data }
     }
   }
-  bleeds.push({ start: bleedStart, end: bleedEnd })
+  bleeds.push(cur)
+
+  // Only bleeds containing real flow are periods. Spotting-only episodes are kept
+  // in her log but never anchor a cycle.
+  const periodos = bleeds
+    .filter((b): b is Bleed & { primeiroReal: string; ultimoReal: string } => !!b.primeiroReal)
+    .map((b) => ({ start: b.primeiroReal, end: b.ultimoReal }))
 
   const cycles: Cycle[] = []
-  for (let i = 0; i < bleeds.length; i++) {
-    const dataInicio = bleeds[i].start
-    const dataFim = bleeds[i].end
+  for (let i = 0; i < periodos.length; i++) {
+    const dataInicio = periodos[i].start
+    const dataFim = periodos[i].end
     let comprimento: number | undefined
 
-    if (i < bleeds.length - 1) {
-      const len = differenceInDays(parseISO(bleeds[i + 1].start), parseISO(dataInicio))
+    if (i < periodos.length - 1) {
+      const len = differenceInDays(parseISO(periodos[i + 1].start), parseISO(dataInicio))
       if (len >= 15 && len <= 60) comprimento = len
     }
 

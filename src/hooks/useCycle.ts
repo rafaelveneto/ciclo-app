@@ -3,9 +3,12 @@ import { format, addDays, parseISO } from 'date-fns'
 import { useDb } from './useDb'
 import {
   avgPeriodLength,
-  medianCycleLength,
+  cycleBaseline,
   cycleVariability,
+  observedRange,
   predictCycle,
+  suspectedMissedPeriods,
+  type CycleBaseline,
   type CyclePrediction,
 } from '../lib/cycleCalc'
 import { confirmOvulation, averageLutealLength } from '../lib/cycleDetection'
@@ -18,14 +21,26 @@ export function useCycle(): {
   avgPeriodLen: number
   lastPeriodStart: string | null
   cycleCount: number
+  baseline: CycleBaseline
+  faixaObservada: { min: number; max: number } | null
+  periodosSuspeitos: number
 } {
   const { allLogs, settings, cycles } = useDb()
 
-  const avgCycleLen = useMemo(() => {
-    if (cycles.some((c) => c.comprimento != null)) return medianCycleLength(cycles)
-    const fromSettings = settings['comprimentoCiclo']
-    return fromSettings ? parseInt(fromSettings, 10) : 28
+  // Single source of truth for "how long is her cycle, and how do we know?".
+  // The source travels with the number so the UI never shows a bare 28 that
+  // actually came from the onboarding form (or from nothing at all).
+  const baseline = useMemo(() => {
+    const informado = settings['comprimentoCiclo']
+      ? parseInt(settings['comprimentoCiclo'], 10)
+      : null
+    return cycleBaseline(cycles, Number.isFinite(informado as number) ? informado : null)
   }, [cycles, settings])
+
+  const avgCycleLen = baseline.dias
+
+  const faixaObservada = useMemo(() => observedRange(cycles), [cycles])
+  const periodosSuspeitos = useMemo(() => suspectedMissedPeriods(cycles), [cycles])
 
   const avgPeriodLen = useMemo(() => avgPeriodLength(cycles) || 5, [cycles])
 
@@ -58,9 +73,10 @@ export function useCycle(): {
     return predictCycle(lastPeriodStart, avgCycleLen, avgPeriodLen, completed, {
       lutealLength: lutealLen ?? undefined,
       variability,
+      faixaObservada,
       confirmedOvulation,
     })
-  }, [lastPeriodStart, avgCycleLen, avgPeriodLen, cycles, lutealLen, variability, confirmedOvulation])
+  }, [lastPeriodStart, avgCycleLen, avgPeriodLen, cycles, lutealLen, variability, faixaObservada, confirmedOvulation])
 
   return {
     prediction,
@@ -69,5 +85,8 @@ export function useCycle(): {
     avgPeriodLen,
     lastPeriodStart,
     cycleCount: cycles.filter((c) => c.comprimento != null).length,
+    baseline,
+    faixaObservada,
+    periodosSuspeitos,
   }
 }

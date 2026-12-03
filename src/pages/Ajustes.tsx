@@ -244,14 +244,21 @@ export default function Ajustes() {
           <label className="block text-sm font-medium text-slate-700 mb-2">
             Comprimento médio do ciclo (dias)
           </label>
+          {/* 15-60 to match what the app accepts as a plausible cycle. A floor of
+              21 silently refused genuinely short cycles, which is exactly the
+              number some people need to type. */}
           <input
             type="number"
-            min="21"
-            max="45"
+            min="15"
+            max="60"
             value={comprimentoCiclo}
             onChange={(e) => setComprimentoCiclo(e.target.value)}
             className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-200"
           />
+          <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
+            Serve só como ponto de partida. Assim que você tiver alguns ciclos registrados, o app
+            passa a usar os seus números de verdade e ignora este campo.
+          </p>
         </div>
         <button
           onClick={handleSave}

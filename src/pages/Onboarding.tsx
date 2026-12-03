@@ -180,15 +180,18 @@ export default function Onboarding({ onComplete }: Props) {
                 <div className="flex items-center gap-3">
                   <input
                     type="number"
-                    min="21"
-                    max="45"
+                    min="15"
+                    max="60"
                     value={comprimentoCiclo}
                     onChange={(e) => setComprimentoCiclo(e.target.value)}
                     className="w-full border border-slate-200 rounded-xl px-4 py-3 text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-200 bg-white"
                   />
                   <span className="text-slate-400 text-sm whitespace-nowrap">dias</span>
                 </div>
-                <p className="text-xs text-slate-400 mt-1.5">A maioria dos ciclos dura entre 21–35 dias</p>
+                <p className="text-xs text-slate-400 mt-1.5">
+                  A maioria dura 24–38 dias, mas o seu pode ser mais curto ou mais longo — e o app vai
+                  aprender o seu ritmo de verdade com o tempo.
+                </p>
               </div>
             </div>
 

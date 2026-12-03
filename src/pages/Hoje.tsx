@@ -55,7 +55,8 @@ function HeaderArt() {
 }
 
 export default function Hoje({ onNavigate }: Props) {
-  const { prediction, avgCycleLen, avgPeriodLen, lastPeriodStart, cycles } = useCycle()
+  const { prediction, avgCycleLen, avgPeriodLen, lastPeriodStart, cycles, baseline, faixaObservada } =
+    useCycle()
   const { todayLog, today, settings, allLogs } = useDb()
 
   const todayFormatted = format(new Date(), "EEEE, d 'de' MMMM", { locale: ptBR })
@@ -222,14 +223,27 @@ export default function Hoje({ onNavigate }: Props) {
                 </p>
               </div>
               <div className="bg-slate-50 rounded-xl p-3">
-                <p className="text-xs text-slate-400 mb-1">Ciclo médio</p>
-                <p className="font-bold text-slate-800 text-sm">{avgCycleLen} dias</p>
+                <p className="text-xs text-slate-400 mb-1">Seu ciclo</p>
+                <p className="font-bold text-slate-800 text-sm">
+                  {avgCycleLen} dias
+                  {faixaObservada && faixaObservada.max > faixaObservada.min && (
+                    <span className="font-normal text-slate-400">
+                      {' '}({faixaObservada.min}–{faixaObservada.max})
+                    </span>
+                  )}
+                </p>
+                {/* Where the number came from, always visible: a 28 that came from
+                    the setup form must never look like a 28 read from her cycles. */}
                 <p className="text-xs text-slate-400 mt-0.5">
-                  {prediction.lutealLength !== 14
-                    ? `lútea ${prediction.lutealLength}d`
-                    : lastPeriodStart
-                    ? `início ${format(parseISO(lastPeriodStart), "d/MM", { locale: ptBR })}`
-                    : '—'}
+                  {baseline.fonte === 'historico'
+                    ? `seus ${baseline.amostra} últimos ciclos`
+                    : baseline.fonte === 'poucos-ciclos'
+                    ? baseline.amostra === 1
+                      ? 'só 1 ciclo registrado'
+                      : `só ${baseline.amostra} ciclos registrados`
+                    : baseline.fonte === 'informado'
+                    ? 'o que você informou'
+                    : 'estimativa inicial'}
                 </p>
               </div>
             </div>
