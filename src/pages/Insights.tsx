@@ -11,6 +11,7 @@ import { db } from '../db/database'
 import { useCycle } from '../hooks/useCycle'
 import { useDb } from '../hooks/useDb'
 import { detectThermalShift, cycleVariability, cycleHealthFlags, detectBaselineShift } from '../lib/cycleCalc'
+import { idadeAtual } from '../lib/idade'
 import { averageLutealLength } from '../lib/cycleDetection'
 import { generateMedicalReportPdf } from '../lib/report'
 import SaibaMais from '../components/SaibaMais'
@@ -62,7 +63,7 @@ export default function Insights() {
   const lutealLen = averageLutealLength(cycles, allLogs)
   const medications = useLiveQuery(() => db.medications.toArray(), []) ?? []
   const exames = useLiveQuery(() => db.exames.toArray(), []) ?? []
-  const idade = settings['idade'] ? parseInt(settings['idade'], 10) : null
+  const idade = idadeAtual(settings)
   const healthFlags = cycleHealthFlags(cycles, lutealLen, idade)
   const baselineShift = detectBaselineShift(cycles)
   const variabilityForReport = cycleVariability(cycles)

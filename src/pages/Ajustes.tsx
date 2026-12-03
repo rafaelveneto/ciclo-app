@@ -4,6 +4,7 @@ import { ptBR } from 'date-fns/locale'
 import { db, setSetting, buildBackup, importBackup } from '../db/database'
 import { useDb } from '../hooks/useDb'
 import { usePwaInstall } from '../hooks/usePwaInstall'
+import { idadeDeDataISO } from '../lib/idade'
 import NotificacoesConfig from '../components/NotificacoesConfig'
 
 const modos = [
@@ -18,7 +19,7 @@ export default function Ajustes() {
   const { settings, allLogs } = useDb()
   const { isInstalled } = usePwaInstall()
   const [nome, setNome] = useState('')
-  const [idade, setIdade] = useState('')
+  const [dataNascimento, setDataNascimento] = useState('')
   const [modo, setModo] = useState('')
   const [ultimoPeriodo, setUltimoPeriodo] = useState('')
   const [comprimentoCiclo, setComprimentoCiclo] = useState('28')
@@ -30,10 +31,11 @@ export default function Ajustes() {
   const diasDesdeBackup = ultimoBackup ? differenceInDays(new Date(), ultimoBackup) : null
   const backupVencido = diasDesdeBackup == null || diasDesdeBackup >= 30
   const primeiroRegistro = allLogs[0]?.data ?? null
+  const idadeDigitada = idadeDeDataISO(dataNascimento)
 
   useEffect(() => {
     if (settings['nome']) setNome(settings['nome'])
-    if (settings['idade']) setIdade(settings['idade'])
+    if (settings['dataNascimento']) setDataNascimento(settings['dataNascimento'])
     if (settings['modo']) setModo(settings['modo'])
     if (settings['ultimoPeriodo']) setUltimoPeriodo(settings['ultimoPeriodo'])
     if (settings['comprimentoCiclo']) setComprimentoCiclo(settings['comprimentoCiclo'])
@@ -41,7 +43,7 @@ export default function Ajustes() {
 
   const handleSave = async () => {
     if (nome.trim()) await setSetting('nome', nome.trim())
-    if (idade.trim()) await setSetting('idade', idade.trim())
+    if (dataNascimento) await setSetting('dataNascimento', dataNascimento)
     if (modo) await setSetting('modo', modo)
     if (ultimoPeriodo) await setSetting('ultimoPeriodo', ultimoPeriodo)
     if (comprimentoCiclo) await setSetting('comprimentoCiclo', comprimentoCiclo)
@@ -213,19 +215,24 @@ export default function Ajustes() {
         </div>
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-2">
-            Sua idade
+            Sua data de nascimento
           </label>
+          {/* Birth date, not age: an age typed in today is wrong in a year, and
+              the normal-variation range the app judges her cycles against moves
+              with age. */}
           <input
-            type="text"
-            inputMode="numeric"
-            value={idade}
-            maxLength={2}
-            placeholder="Ex: 42"
-            onChange={(e) => setIdade(e.target.value.replace(/\D/g, ''))}
+            type="date"
+            value={dataNascimento}
+            max={format(new Date(), 'yyyy-MM-dd')}
+            onChange={(e) => setDataNascimento(e.target.value)}
             className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-200"
           />
           <p className="text-xs text-slate-400 mt-1.5">
-            Ajuda a interpretar seus ciclos: a faixa considerada normal muda com a idade.
+            {idadeDigitada != null
+              ? `${idadeDigitada} anos. `
+              : ''}
+            Ajuda a interpretar seus ciclos: a faixa considerada normal muda com a idade — e assim
+            ela se atualiza sozinha a cada aniversário.
           </p>
         </div>
         <div>
