@@ -148,12 +148,19 @@ export default function Hoje({ onNavigate }: Props) {
             className="w-full flex items-center justify-between px-4 py-3.5 rounded-2xl border-2 border-rose-200 bg-rose-50"
           >
             <div className="flex items-center gap-3">
+              {/* A calendar, not a check mark: a tick here read as "done", and the
+                  old wording ("Minha menstruação terminou") stated something she
+                  had never told the app — she had only logged the start. */}
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#e11d48" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M20 6 9 17l-5-5" />
+                <rect x="3" y="5" width="18" height="16" rx="2" /><path d="M8 3v4M16 3v4M3 11h18" />
               </svg>
               <div className="text-left">
-                <p className="font-semibold text-sm text-rose-700">Minha menstruação terminou</p>
-                <p className="text-xs text-rose-400">Confirme os dias do sangramento</p>
+                <p className="font-semibold text-sm text-rose-700">Ajustar os dias desta menstruação</p>
+                <p className="text-xs text-rose-400">
+                  {lastPeriodStart
+                    ? `Início em ${format(parseISO(lastPeriodStart), "d 'de' MMM", { locale: ptBR })} · toque quando terminar`
+                    : 'Toque quando o sangramento terminar'}
+                </p>
               </div>
             </div>
           </button>
