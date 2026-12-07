@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { format, addDays, parseISO } from 'date-fns'
+import { format, addDays, parseISO, differenceInDays } from 'date-fns'
 import { useDb } from './useDb'
 import {
   avgPeriodLength,
@@ -22,6 +22,7 @@ export function useCycle(): {
   lastPeriodStart: string | null
   cycleCount: number
   baseline: CycleBaseline
+  sangrandoAgora: boolean
   faixaObservada: { min: number; max: number } | null
   periodosSuspeitos: number
 } {
@@ -43,6 +44,17 @@ export function useCycle(): {
   const periodosSuspeitos = useMemo(() => suspectedMissedPeriods(cycles), [cycles])
 
   const avgPeriodLen = useMemo(() => avgPeriodLength(cycles) || 5, [cycles])
+
+  // Flow logged today or yesterday. Single definition, shared with the screens,
+  // so what the prediction believes and what Hoje shows can't disagree.
+  const sangrandoAgora = useMemo(() => {
+    const hoje = format(new Date(), 'yyyy-MM-dd')
+    return allLogs.some((l) => {
+      if (!l.fluxo?.intensidade) return false
+      const d = differenceInDays(parseISO(hoje), parseISO(l.data))
+      return d >= 0 && d <= 1
+    })
+  }, [allLogs])
 
   const variability = useMemo(() => cycleVariability(cycles), [cycles])
 
@@ -75,8 +87,9 @@ export function useCycle(): {
       variability,
       faixaObservada,
       confirmedOvulation,
+      sangrandoAgora,
     })
-  }, [lastPeriodStart, avgCycleLen, avgPeriodLen, cycles, lutealLen, variability, faixaObservada, confirmedOvulation])
+  }, [lastPeriodStart, avgCycleLen, avgPeriodLen, cycles, lutealLen, variability, faixaObservada, confirmedOvulation, sangrandoAgora])
 
   return {
     prediction,
@@ -86,6 +99,7 @@ export function useCycle(): {
     lastPeriodStart,
     cycleCount: cycles.filter((c) => c.comprimento != null).length,
     baseline,
+    sangrandoAgora,
     faixaObservada,
     periodosSuspeitos,
   }

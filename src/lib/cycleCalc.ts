@@ -291,13 +291,34 @@ export function detectBaselineShift(
   }
 }
 
-export function avgPeriodLength(cycles: Cycle[]): number {
+/**
+ * Average length of her PERIOD.
+ *
+ * The bleed that may still be running is excluded: the detector sets dataFim to
+ * the last day logged so far, so a period that started yesterday measures as
+ * "1 day" — and averaging that in says a period ended when it has not. Someone
+ * who taps only day 1 of each period would drive the average towards 1 and get
+ * told she is out of her period on day 2.
+ */
+export function avgPeriodLength(cycles: Cycle[], hoje?: string): number {
   const withBoth = cycles.filter((c) => c.dataInicio && c.dataFim)
   if (withBoth.length === 0) return 5
-  const sum = withBoth.reduce((acc, c) => {
-    return acc + differenceInDays(parseISO(c.dataFim!), parseISO(c.dataInicio)) + 1
-  }, 0)
-  return Math.round(sum / withBoth.length)
+
+  const hojeISO = hoje ?? format(new Date(), 'yyyy-MM-dd')
+  const aindaPodeEstarSangrando = (c: Cycle) =>
+    c.dataFim != null && differenceInDays(parseISO(hojeISO), parseISO(c.dataFim)) <= 1
+
+  // With no finished period at all there is nothing to measure: a bleed still in
+  // progress would report however many days have passed so far (1 on its first
+  // day). The generic default is the honest answer until one period completes.
+  const terminados = withBoth.filter((c) => !aindaPodeEstarSangrando(c))
+  if (terminados.length === 0) return 5
+
+  const sum = terminados.reduce(
+    (acc, c) => acc + differenceInDays(parseISO(c.dataFim!), parseISO(c.dataInicio)) + 1,
+    0,
+  )
+  return Math.round(sum / terminados.length)
 }
 
 // Standard deviation of cycle lengths — better than max-min for variability
@@ -441,6 +462,7 @@ export interface PredictOptions {
   lutealLength?: number          // person's own avg luteal length (from confirmed ovulations)
   variability?: number | null    // std-dev of cycle length, for the uncertainty range
   faixaObservada?: { min: number; max: number } | null  // shortest/longest cycle she has actually had
+  sangrandoAgora?: boolean       // flow logged today or yesterday — beats the average
   confirmedOvulation?: {         // ovulation already confirmed this cycle via symptothermal data
     date: string
     method: 'sintotermico' | 'temperatura' | 'muco'
@@ -524,7 +546,12 @@ export function predictCycle(
   const isFertileToday = isWithinInterval(today, { start: fertileStart, end: fertileEnd })
 
   let currentPhase: CyclePrediction['currentPhase']
-  if (currentCycleDay >= 1 && currentCycleDay <= periodLength) {
+  // What she logged wins over the average. A period is not over because it has
+  // run past her usual length — it can go on for days, and telling her she is in
+  // the follicular phase while she is still bleeding is simply wrong.
+  if (opts.sangrandoAgora) {
+    currentPhase = 'menstrual'
+  } else if (currentCycleDay >= 1 && currentCycleDay <= periodLength) {
     currentPhase = 'menstrual'
   } else if (currentCycleDay < ovulationDayIndex - 1) {
     currentPhase = 'folicular'

@@ -55,8 +55,8 @@ function HeaderArt() {
 }
 
 export default function Hoje({ onNavigate }: Props) {
-  const { prediction, avgCycleLen, avgPeriodLen, lastPeriodStart, cycles, baseline, faixaObservada } =
-    useCycle()
+  const { prediction, avgCycleLen, avgPeriodLen, lastPeriodStart, cycles, baseline, faixaObservada,
+    sangrandoAgora } = useCycle()
   const { todayLog, today, settings, allLogs } = useDb()
 
   const todayFormatted = format(new Date(), "EEEE, d 'de' MMMM", { locale: ptBR })
@@ -83,12 +83,9 @@ export default function Hoje({ onNavigate }: Props) {
   const periodoAtrasadoOuProximo =
     prediction != null && prediction.daysUntilNext <= 1 && !todayLog?.fluxo?.intensidade
 
-  // She's currently bleeding if there's flow logged in the last 2 days.
-  const sangrando = allLogs.some((l) => {
-    if (!l.fluxo?.intensidade) return false
-    const d = differenceInDays(parseISO(today), parseISO(l.data))
-    return d >= 0 && d <= 2
-  })
+  // One definition of "bleeding", shared with the prediction (see useCycle).
+  const sangrando = sangrandoAgora
+  const fluxoHojeRegistrado = !!todayLog?.fluxo?.intensidade
 
   return (
     <div className="pb-4">
@@ -142,27 +139,49 @@ export default function Hoje({ onNavigate }: Props) {
           </button>
         )}
 
-        {sangrando && (
+        {/* While she is bleeding, the useful action is logging TODAY — the period
+            can run for days. Marking the end is a quiet secondary link, never the
+            headline: the app must not imply the bleeding is over. */}
+        {sangrando && !fluxoHojeRegistrado && (
           <button
-            onClick={() => setPeriodoSheet({ open: true, start: lastPeriodStart ?? today, end: today })}
+            onClick={marcarMenstruacao}
             className="w-full flex items-center justify-between px-4 py-3.5 rounded-2xl border-2 border-rose-200 bg-rose-50"
           >
             <div className="flex items-center gap-3">
-              {/* A calendar, not a check mark: a tick here read as "done", and the
-                  old wording ("Minha menstruação terminou") stated something she
-                  had never told the app — she had only logged the start. */}
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#e11d48" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="5" width="18" height="16" rx="2" /><path d="M8 3v4M16 3v4M3 11h18" />
+                <path d="M12 2c0 0-7 8-7 13a7 7 0 0 0 14 0c0-5-7-13-7-13z" />
               </svg>
               <div className="text-left">
-                <p className="font-semibold text-sm text-rose-700">Ajustar os dias desta menstruação</p>
-                <p className="text-xs text-rose-400">
-                  {lastPeriodStart
-                    ? `Início em ${format(parseISO(lastPeriodStart), "d 'de' MMM", { locale: ptBR })} · toque quando terminar`
-                    : 'Toque quando o sangramento terminar'}
-                </p>
+                <p className="font-semibold text-sm text-rose-700">Ainda estou menstruada</p>
+                <p className="text-xs text-rose-400">Toque para registrar o fluxo de hoje</p>
               </div>
             </div>
+            <span className="text-lg text-rose-400">+</span>
+          </button>
+        )}
+
+        {sangrando && fluxoHojeRegistrado && (
+          <div className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl bg-rose-50 border border-rose-100">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#e11d48" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20 6 9 17l-5-5" />
+            </svg>
+            <p className="text-sm text-rose-700">
+              Fluxo de hoje registrado
+              {lastPeriodStart && (
+                <span className="text-rose-400 font-normal">
+                  {' '}· dia {differenceInDays(parseISO(today), parseISO(lastPeriodStart)) + 1} da menstruação
+                </span>
+              )}
+            </p>
+          </div>
+        )}
+
+        {sangrando && (
+          <button
+            onClick={() => setPeriodoSheet({ open: true, start: lastPeriodStart ?? today, end: today })}
+            className="w-full text-center text-xs font-medium text-rose-400 py-1"
+          >
+            Já terminou? Ajustar os dias desta menstruação
           </button>
         )}
 
