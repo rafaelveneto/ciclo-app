@@ -79,7 +79,12 @@ export default {
         // older than 6h and unsent → dropped silently
       }
 
-      if (dead) await env.SCHEDULES.delete(k.name)
+      // Drop the record when nothing is left to send. The device re-syncs every
+      // time the app opens, and a schedule covers ~3 cycles, so an empty list
+      // means months without the app — there is nothing to deliver anyway. This
+      // also clears records whose endpoint only ever fails with a network error
+      // (those never return 404/410, so they used to linger forever).
+      if (dead || future.length === 0) await env.SCHEDULES.delete(k.name)
       else { rec.reminders = future; await env.SCHEDULES.put(k.name, JSON.stringify(rec)) }
     }
   },

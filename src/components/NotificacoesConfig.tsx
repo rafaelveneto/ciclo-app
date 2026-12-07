@@ -1,9 +1,11 @@
 import { useState } from 'react'
+import { format, parseISO } from 'date-fns'
+import { ptBR } from 'date-fns/locale'
 import { useCycle } from '../hooks/useCycle'
 import {
   getPrefs, setPrefs, permissionState, ensurePermission, getSubscription,
   buildReminders, runDueRemindersLocally, syncToServer, showTestNotification,
-  PUSH_API, type NotifPrefs,
+  lastSync, PUSH_API, type NotifPrefs, type SyncState,
 } from '../lib/notifications'
 
 function Switch({ on, onClick, disabled }: { on: boolean; onClick: () => void; disabled?: boolean }) {
@@ -25,11 +27,40 @@ const subToggles: { key: keyof NotifPrefs; label: string; desc: string }[] = [
   { key: 'registrar', label: 'Lembrete de registrar', desc: 'Para não esquecer de anotar o dia' },
 ]
 
+const ESTADO_SYNC: Record<SyncState, { titulo: string; texto: string; cor: string; fundo: string }> = {
+  ok: {
+    titulo: '✓ Avisos chegam com o app fechado',
+    texto: 'O servidor tem a sua agenda de lembretes e envia na hora certa, mesmo sem você abrir o app.',
+    cor: '#059669', fundo: 'rgba(16,185,129,0.09)',
+  },
+  pendente: {
+    titulo: 'Ainda não registrado no servidor',
+    texto: 'Por enquanto os avisos aparecem quando você abre o app. Toque em "Reenviar meus lembretes" acima.',
+    cor: '#64748b', fundo: 'rgba(100,116,139,0.08)',
+  },
+  falhou: {
+    titulo: 'Não conseguimos falar com o servidor',
+    texto: 'Os avisos ainda aparecem quando você abre o app. Com internet, toque em "Reenviar meus lembretes" para tentar de novo.',
+    cor: '#ea580c', fundo: 'rgba(249,115,22,0.09)',
+  },
+  'sem-inscricao': {
+    titulo: 'Este aparelho não aceitou registrar os avisos',
+    texto: 'Os avisos aparecem quando você abre o app. Instalar o Ciclo na tela de início costuma resolver.',
+    cor: '#ea580c', fundo: 'rgba(249,115,22,0.09)',
+  },
+  'sem-servidor': {
+    titulo: 'Só ao abrir o app',
+    texto: 'Ainda não há servidor de envio configurado, então os avisos aparecem quando você abre o Ciclo.',
+    cor: '#64748b', fundo: 'rgba(100,116,139,0.08)',
+  },
+}
+
 export default function NotificacoesConfig() {
   const { prediction, avgCycleLen, avgPeriodLen } = useCycle()
   const [prefs, setPrefsState] = useState<NotifPrefs>(getPrefs())
   const [perm, setPerm] = useState(permissionState())
   const [busy, setBusy] = useState(false)
+  const [sync, setSync] = useState(lastSync())
 
   const persist = (p: NotifPrefs) => { setPrefs(p); setPrefsState(p) }
 
@@ -45,7 +76,9 @@ export default function NotificacoesConfig() {
       periodLen: avgPeriodLen,
     })
     runDueRemindersLocally(reminders)
-    getSubscription().then((sub) => syncToServer(sub, reminders))
+    getSubscription()
+      .then((sub) => syncToServer(sub, reminders))
+      .then(() => setSync(lastSync()))
   }
 
   const enable = async () => {
@@ -62,6 +95,8 @@ export default function NotificacoesConfig() {
   }
 
   const disable = () => persist({ ...prefs, enabled: false })
+  const ligado = prefs.enabled && perm === 'granted'
+  const estado = ESTADO_SYNC[PUSH_API ? sync.state : 'sem-servidor']
 
   const toggleSub = (key: keyof NotifPrefs) => {
     const p = { ...prefs, [key]: !prefs[key] }
@@ -87,8 +122,12 @@ export default function NotificacoesConfig() {
           <p className="text-sm font-semibold text-slate-800">Ativar lembretes</p>
           <p className="text-xs text-slate-400 mt-0.5">Avisos nos momentos importantes do seu ciclo</p>
         </div>
-        <Switch on={prefs.enabled && perm === 'granted'} disabled={busy}
-          onClick={() => (prefs.enabled ? disable() : enable())} />
+        {/* Branch on the state shown, not on the stored flag: with enabled=true
+            but permission not granted, the switch read OFF while the tap called
+            disable() — so the first tap did nothing visible and no permission
+            prompt ever appeared. */}
+        <Switch on={ligado} disabled={busy}
+          onClick={() => (ligado ? disable() : enable())} />
       </div>
 
       {perm === 'denied' && (
@@ -97,7 +136,7 @@ export default function NotificacoesConfig() {
         </p>
       )}
 
-      {prefs.enabled && perm === 'granted' && (
+      {ligado && (
         <div className="mt-4 space-y-3">
           {subToggles.map((t) => (
             <div key={t.key} className="flex items-center justify-between">
@@ -114,12 +153,24 @@ export default function NotificacoesConfig() {
             Enviar notificação de teste
           </button>
 
-          {!PUSH_API && (
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              Por enquanto os avisos aparecem quando você abre o app. Para recebê-los com o app fechado,
-              falta configurar o servidor de envio (veja as instruções).
-            </p>
-          )}
+          <button onClick={() => resync(prefs)}
+            className="w-full border border-slate-200 text-slate-600 py-2.5 rounded-xl font-medium text-sm hover:bg-slate-50">
+            Reenviar meus lembretes ao servidor
+          </button>
+
+          {/* The one thing that used to be invisible: whether the server actually
+              has her schedule. Without it, "set up" and "nothing will arrive
+              with the app closed" looked identical. */}
+          <div className="rounded-xl p-3" style={{ background: estado.fundo }}>
+            <p className="text-xs font-semibold" style={{ color: estado.cor }}>{estado.titulo}</p>
+            <p className="text-[11px] text-slate-500 leading-relaxed mt-0.5">{estado.texto}</p>
+            {sync.at && (
+              <p className="text-[11px] text-slate-400 mt-1">
+                última sincronização: {format(parseISO(sync.at), "d 'de' MMM, HH:mm", { locale: ptBR })}
+              </p>
+            )}
+          </div>
+
           <p className="text-[11px] text-slate-400 leading-relaxed">
             No iPhone, as notificações só funcionam com o app instalado na tela de início.
           </p>

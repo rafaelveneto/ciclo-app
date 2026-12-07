@@ -231,18 +231,52 @@ export async function runDueRemindersLocally(
   localStorage.setItem('notifShown', JSON.stringify(shown))
 }
 
-/** Sends the subscription + opaque schedule to the Worker (no-op until configured). */
-export async function syncToServer(sub: PushSubscription | null, reminders: Reminder[]): Promise<boolean> {
-  if (!PUSH_API || !sub) return false
+/**
+ * Why this reports a reason instead of a boolean: the result used to be thrown
+ * away, so "the server has her schedule" and "the server never heard of her"
+ * looked exactly the same on screen — the app seemed set up while nothing would
+ * arrive with it closed. The screen now shows which of the two it is.
+ */
+export type SyncState =
+  | 'ok'                // server holds the schedule: notifications arrive with the app closed
+  | 'sem-servidor'      // no push server configured
+  | 'sem-inscricao'     // the browser refused to create a push subscription
+  | 'falhou'            // server unreachable or rejected it
+  | 'pendente'
+
+const SYNC_KEY = 'notifSync'
+
+export function lastSync(): { state: SyncState; at: string | null } {
+  try {
+    const v = JSON.parse(localStorage.getItem(SYNC_KEY) || 'null')
+    if (v && typeof v.state === 'string') return v
+  } catch { /* fall through */ }
+  return { state: 'pendente', at: null }
+}
+
+function rememberSync(state: SyncState) {
+  const at = state === 'ok' ? new Date().toISOString() : lastSync().at
+  localStorage.setItem(SYNC_KEY, JSON.stringify({ state, at }))
+}
+
+export async function syncToServer(
+  sub: PushSubscription | null,
+  reminders: Reminder[],
+): Promise<SyncState> {
+  if (!PUSH_API) { rememberSync('sem-servidor'); return 'sem-servidor' }
+  if (!sub) { rememberSync('sem-inscricao'); return 'sem-inscricao' }
   try {
     const res = await fetch(`${PUSH_API}/schedule`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ subscription: sub, reminders }),
     })
-    return res.ok
+    const state: SyncState = res.ok ? 'ok' : 'falhou'
+    rememberSync(state)
+    return state
   } catch {
-    return false
+    rememberSync('falhou')
+    return 'falhou'
   }
 }
 
