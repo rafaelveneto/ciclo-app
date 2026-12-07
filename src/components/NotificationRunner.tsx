@@ -12,7 +12,7 @@ import {
  * no backend), and re-syncs the schedule to the push server (if configured).
  */
 export default function NotificationRunner() {
-  const { prediction, avgCycleLen } = useCycle()
+  const { prediction, avgCycleLen, avgPeriodLen } = useCycle()
   const { todayLog } = useDb()
   const jaRegistrouHoje = !!todayLog
 
@@ -26,12 +26,13 @@ export default function NotificationRunner() {
       ovulation: prediction.predictedOvulation,
       lutealStart: prediction.lutealStart,
       cycleLen: avgCycleLen,
+      periodLen: avgPeriodLen,
     })
     // Don't nudge her to log if she already did today.
     const skip: ReminderCode[] = jaRegistrouHoje ? ['log_daily'] : []
     runDueRemindersLocally(reminders, skip)
     getSubscription().then((sub) => syncToServer(sub, reminders))
-  }, [prediction, avgCycleLen, jaRegistrouHoje])
+  }, [prediction, avgCycleLen, avgPeriodLen, jaRegistrouHoje])
 
   return null
 }

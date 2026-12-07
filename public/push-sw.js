@@ -1,15 +1,9 @@
 /* Push handlers, imported into the generated service worker (see vite.config workbox.importScripts).
-   The push payload carries only an opaque { code } — the text is built here, on the device. */
+   The push payload carries only an opaque { code } — the text is resolved here, on the device. */
 
-var CICLO_TEXT = {
-  period_tomorrow: { title: 'Ciclo 💜', body: 'Seu período deve começar amanhã. Que tal já se preparar?' },
-  period_today: { title: 'Ciclo 🩸', body: 'Seu período pode começar hoje.' },
-  fertile_start: { title: 'Ciclo 🌸', body: 'Sua janela fértil começa por volta de hoje.' },
-  ovulation: { title: 'Ciclo ✨', body: 'Ovulação prevista para hoje.' },
-  mood_heads_up: { title: 'Ciclo 🌙', body: 'Você está entrando numa fase em que pode se sentir mais sensível. Seja gentil com você.' },
-  log_daily: { title: 'Ciclo 📝', body: 'Como você está hoje? Toque para registrar.' },
-  teste: { title: 'Ciclo 💜', body: 'As notificações estão funcionando!' },
-}
+// Text comes from ciclo-text.js, imported ahead of this file (see vite.config
+// workbox.importScripts), so the worker and the page can never disagree.
+var CICLO_TEXT = self.CICLO_TEXT || {}
 
 var CICLO_ICON = '/ciclo-app/icon-192.png'
 var CICLO_URL = '/ciclo-app/'

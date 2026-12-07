@@ -52,8 +52,8 @@ export default defineConfig({
             options: { cacheName: 'pdf-lib', expiration: { maxEntries: 2 } }
           }
         ],
-        // Adds our push + notificationclick handlers into the generated service worker.
-        importScripts: ['push-sw.js']
+        // ciclo-text.js first: it defines the notification text that push-sw.js reads.
+        importScripts: ['ciclo-text.js', 'push-sw.js']
       }
     })
   ]

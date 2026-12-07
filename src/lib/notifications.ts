@@ -21,10 +21,11 @@ const APP_URL = import.meta.env.BASE_URL
 
 export type ReminderCode =
   | 'period_tomorrow'
-  | 'period_today'
+  | 'period_today'      // = menstrual phase starting
+  | 'fase_folicular'
   | 'fertile_start'
-  | 'ovulation'
-  | 'mood_heads_up'
+  | 'ovulation'         // = ovulatory phase
+  | 'mood_heads_up'     // = luteal phase starting (where PMS shows up)
   | 'log_daily'
 
 export interface Reminder {
@@ -32,14 +33,19 @@ export interface Reminder {
   code: ReminderCode
 }
 
-// Generic, supportive templates — no specific health data (privacy).
-export const REMINDER_TEXT: Record<ReminderCode, { title: string; body: string }> = {
-  period_tomorrow: { title: 'Ciclo 💜', body: 'Seu período deve começar amanhã. Que tal já se preparar?' },
-  period_today: { title: 'Ciclo 🩸', body: 'Seu período pode começar hoje.' },
-  fertile_start: { title: 'Ciclo 🌸', body: 'Sua janela fértil começa por volta de hoje.' },
-  ovulation: { title: 'Ciclo ✨', body: 'Ovulação prevista para hoje.' },
-  mood_heads_up: { title: 'Ciclo 🌙', body: 'Você está entrando numa fase em que pode se sentir mais sensível. Seja gentil com você.' },
-  log_daily: { title: 'Ciclo 📝', body: 'Como você está hoje? Toque para registrar.' },
+export interface ReminderText { title: string; body: string }
+
+/**
+ * The texts live in public/ciclo-text.js, loaded by index.html AND imported into
+ * the service worker. One file, so what she reads with the app closed is exactly
+ * what the app would have said with it open — they used to be two copies that
+ * could drift apart silently.
+ */
+const FALLBACK: ReminderText = { title: 'Ciclo 💜', body: 'Toque para ver seu ciclo hoje.' }
+
+export function reminderText(code: ReminderCode | 'teste'): ReminderText {
+  const table = (globalThis as { CICLO_TEXT?: Record<string, ReminderText> }).CICLO_TEXT
+  return table?.[code] ?? FALLBACK
 }
 
 export interface NotifPrefs {
@@ -47,9 +53,12 @@ export interface NotifPrefs {
   periodo: boolean
   fertil: boolean
   humor: boolean
+  fases: boolean
   registrar: boolean
 }
-const DEFAULT_PREFS: NotifPrefs = { enabled: false, periodo: true, fertil: true, humor: true, registrar: false }
+const DEFAULT_PREFS: NotifPrefs = {
+  enabled: false, periodo: true, fertil: true, humor: true, fases: true, registrar: false,
+}
 const PREFS_KEY = 'notifPrefs'
 
 export function getPrefs(): NotifPrefs {
@@ -118,6 +127,12 @@ function shiftDate(dateStr: string, days: number): string {
   return toISODate(d)
 }
 
+function daysBetween(fromISO: string, toISO: string): number {
+  return Math.round(
+    (new Date(toISO + 'T00:00:00').getTime() - new Date(fromISO + 'T00:00:00').getTime()) / 86400000,
+  )
+}
+
 /** How far ahead the schedule is projected, so reminders survive long absences. */
 const CYCLES_AHEAD = 3
 const LOG_DAYS_AHEAD = 30
@@ -130,8 +145,9 @@ export function buildReminders(opts: {
   ovulation: string | null
   lutealStart: string | null
   cycleLen: number
+  periodLen: number
 }): Reminder[] {
-  const { prefs, nextPeriodStart, fertileStart, ovulation, lutealStart, cycleLen } = opts
+  const { prefs, nextPeriodStart, fertileStart, ovulation, lutealStart, cycleLen, periodLen } = opts
   const out: Reminder[] = []
   const len = Math.max(15, Math.round(cycleLen) || 28)
 
@@ -144,9 +160,33 @@ export function buildReminders(opts: {
       out.push({ at: isoAt(shiftDate(nextPeriodStart, off - 1)), code: 'period_tomorrow' })
       out.push({ at: isoAt(shiftDate(nextPeriodStart, off)), code: 'period_today' })
     }
+    // Follicular phase opens when the bleeding ends — the one transition with no
+    // event of its own, so without this she'd hear nothing for about a week.
+    // On a short cycle the fertile window can open while she is still bleeding;
+    // announcing "follicular" two days after "fertile window" reads backwards and
+    // says less, so in that case the fertile notice stands alone.
+    if (prefs.fases && nextPeriodStart) {
+      const dias = Math.min(10, Math.max(2, Math.round(periodLen) || 5))
+      // Compare by DAY OF CYCLE, not by date: fertileStart belongs to the
+      // current cycle while nextPeriodStart opens the next one, so comparing
+      // the two dates directly compares different cycles.
+      const inicioAtual = shiftDate(nextPeriodStart, -len)
+      const diaFertil = fertileStart ? daysBetween(inicioAtual, fertileStart) : null
+      const atropelado = prefs.fertil && diaFertil != null && dias >= diaFertil
+      if (!atropelado) out.push({ at: isoAt(shiftDate(nextPeriodStart, off + dias)), code: 'fase_folicular' })
+    }
     if (prefs.fertil && fertileStart) out.push({ at: isoAt(shiftDate(fertileStart, off)), code: 'fertile_start' })
     if (prefs.fertil && ovulation) out.push({ at: isoAt(shiftDate(ovulation, off)), code: 'ovulation' })
-    if (prefs.humor && lutealStart) out.push({ at: isoAt(shiftDate(lutealStart, off - 1)), code: 'mood_heads_up' })
+    // PMS belongs to the LATE luteal phase. Firing on the first luteal day put
+    // this on the very same date as the ovulation notice (luteal starts the day
+    // after ovulation) — two contradictory messages at once — and warned her
+    // about symptoms some ten days before they turn up. Four days before the
+    // period is when it is actually useful; never earlier than luteal start.
+    if (prefs.humor && lutealStart) {
+      const alvo = nextPeriodStart ? shiftDate(nextPeriodStart, -4) : lutealStart
+      const dia = alvo > lutealStart ? alvo : lutealStart
+      out.push({ at: isoAt(shiftDate(dia, off)), code: 'mood_heads_up' })
+    }
   }
 
   // Daily "how are you today?" nudge, in the evening.
@@ -181,7 +221,7 @@ export async function runDueRemindersLocally(
     const t = new Date(r.at).getTime()
     const id = `${r.code}@${r.at.slice(0, 10)}`
     if (t <= now && now - t < 18 * 3600 * 1000 && !shown[id]) {
-      const text = REMINDER_TEXT[r.code]
+      const text = reminderText(r.code)
       await reg.showNotification(text.title, {
         body: text.body, icon: ICON, badge: ICON, tag: r.code, data: { url: APP_URL },
       })
@@ -210,8 +250,8 @@ export async function syncToServer(sub: PushSubscription | null, reminders: Remi
 export async function showTestNotification(): Promise<void> {
   if (!('serviceWorker' in navigator)) return
   const reg = await navigator.serviceWorker.ready
-  await reg.showNotification('Ciclo 💜', {
-    body: 'As notificações estão funcionando! Você será avisada nos momentos importantes.',
-    icon: ICON, badge: ICON, tag: 'teste', data: { url: APP_URL },
+  const t = reminderText('teste')
+  await reg.showNotification(t.title, {
+    body: t.body, icon: ICON, badge: ICON, tag: 'teste', data: { url: APP_URL },
   })
 }

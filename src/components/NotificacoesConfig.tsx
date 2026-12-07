@@ -21,11 +21,12 @@ const subToggles: { key: keyof NotifPrefs; label: string; desc: string }[] = [
   { key: 'periodo', label: 'Período chegando', desc: 'Um dia antes e no dia previsto' },
   { key: 'fertil', label: 'Janela fértil e ovulação', desc: 'Quando o período fértil começa' },
   { key: 'humor', label: 'Humor e TPM', desc: 'Aviso gentil antes da fase lútea' },
+  { key: 'fases', label: 'Mudança de fase', desc: 'Em cada fase, o que esperar e o que pode sentir' },
   { key: 'registrar', label: 'Lembrete de registrar', desc: 'Para não esquecer de anotar o dia' },
 ]
 
 export default function NotificacoesConfig() {
-  const { prediction, avgCycleLen } = useCycle()
+  const { prediction, avgCycleLen, avgPeriodLen } = useCycle()
   const [prefs, setPrefsState] = useState<NotifPrefs>(getPrefs())
   const [perm, setPerm] = useState(permissionState())
   const [busy, setBusy] = useState(false)
@@ -41,6 +42,7 @@ export default function NotificacoesConfig() {
       ovulation: prediction.predictedOvulation,
       lutealStart: prediction.lutealStart,
       cycleLen: avgCycleLen,
+      periodLen: avgPeriodLen,
     })
     runDueRemindersLocally(reminders)
     getSubscription().then((sub) => syncToServer(sub, reminders))
