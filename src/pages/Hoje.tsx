@@ -67,7 +67,9 @@ export default function Hoje({ onNavigate }: Props) {
   const ciclosVariam = variability != null && variability >= 4
 
   // Period-span sheet (manual multi-day entry)
-  const [periodoSheet, setPeriodoSheet] = useState<{ open: boolean; start?: string; end?: string }>({ open: false })
+  const [periodoSheet, setPeriodoSheet] = useState<
+    { open: boolean; start?: string; end?: string; emAberto?: boolean }
+  >({ open: false })
 
   // One-tap period start: logs today's flow as moderate, which auto-creates a cycle.
   // Preserves any other data already logged today.
@@ -178,7 +180,7 @@ export default function Hoje({ onNavigate }: Props) {
 
         {sangrando && (
           <button
-            onClick={() => setPeriodoSheet({ open: true, start: lastPeriodStart ?? today, end: today })}
+            onClick={() => setPeriodoSheet({ open: true, start: lastPeriodStart ?? today, emAberto: true })}
             className="w-full text-center text-xs font-medium text-rose-400 py-1"
           >
             Já terminou? Ajustar os dias desta menstruação
@@ -371,6 +373,7 @@ export default function Hoje({ onNavigate }: Props) {
         onClose={() => setPeriodoSheet({ open: false })}
         initialStart={periodoSheet.start}
         initialEnd={periodoSheet.end}
+        emAbertoPorPadrao={periodoSheet.emAberto}
       />
     </div>
   )
